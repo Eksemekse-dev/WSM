@@ -48,7 +48,8 @@ jobs:
 
       - name: Test
         shell: pwsh
-        run: ctest --test-dir build\native --output-on-failure --timeout 300
+        # wsm_core_tests needs a real Vulkan GPU and WHPX, which hosted runners lack.
+        run: ctest --test-dir build\native --output-on-failure --timeout 300 -E "^wsm_core_tests$"
 
       - name: Runtime files from the upstream release
         shell: pwsh
