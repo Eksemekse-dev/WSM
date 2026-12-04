@@ -24,6 +24,12 @@ int main(int argc, char** argv) {
         last_button = event.button; last_clicks = event.clicks;
         if (event.pressed) ++mouse_presses;
     };
+    std::atomic<int> key_downs{0}, key_ups{0};
+    std::atomic<uint32_t> last_vk{0};
+    callbacks.on_key = [&](const wsm::proto::InputKeyEvent& event) {
+        last_vk = event.vk_code;
+        if (event.pressed) ++key_downs; else ++key_ups;
+    };
     std::string error;
     CHECK(compositor.start(callbacks, error));
     const auto title = "WSM fullscreen test " + std::to_string(GetCurrentProcessId());
@@ -81,6 +87,16 @@ int main(int argc, char** argv) {
     SendMessageW(hwnd, WM_NCRBUTTONDOWN, HTCAPTION, MAKELPARAM(original.left + 200, original.top + 15));
     SendMessageW(hwnd, WM_NCRBUTTONUP, HTCAPTION, MAKELPARAM(original.left + 200, original.top + 15));
     CHECK(last_button == 1 && mouse_presses == presses_before + 3);
+    // Right-hand modifiers keep their side.
+    SendMessageW(hwnd, WM_KEYDOWN, VK_CONTROL, 1 << 24);
+    CHECK(last_vk == VK_RCONTROL);
+    SendMessageW(hwnd, WM_KEYUP, VK_CONTROL, 1 << 24);
+    // A key still held when the window loses focus is released exactly once.
+    const int downs_before = key_downs.load(), ups_before = key_ups.load();
+    SendMessageW(hwnd, WM_SYSKEYDOWN, VK_MENU, 0);
+    SendMessageW(hwnd, WM_KILLFOCUS, 0, 0);
+    SendMessageW(hwnd, WM_KILLFOCUS, 0, 0);
+    CHECK(key_downs == downs_before + 1 && key_ups == ups_before + 1 && last_vk == VK_MENU);
     compositor.stop();
     std::cout << "PASS: F11/green button fullscreen, Escape restore, input scaling, menus and geometry stability\n";
 }

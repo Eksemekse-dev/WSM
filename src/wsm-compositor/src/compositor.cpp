@@ -17,6 +17,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <map>
 #include <thread>
 
 #pragma comment(lib, "d3d11.lib")
@@ -87,6 +88,32 @@ struct CreateUpdatePayload {
     std::string title;
 };
 
+// AltGr arrives as a synthetic left Ctrl followed by right Alt with the same
+// timestamp. Forwarding that Ctrl (Command in macOS) would turn every AltGr
+// character, such as Polish letters, into a Command+Option shortcut.
+bool is_altgr_control(HWND hwnd, UINT msg, WPARAM vk, LPARAM lparam) {
+    if (vk != VK_CONTROL || (lparam & (1 << 24))) return false;
+    MSG next{};
+    if (!PeekMessageW(&next, hwnd, WM_KEYFIRST, WM_KEYLAST, PM_NOREMOVE)) return false;
+    // TranslateMessage may have queued a character message in between.
+    if (next.message != WM_KEYDOWN && next.message != WM_SYSKEYDOWN &&
+        next.message != WM_KEYUP && next.message != WM_SYSKEYUP) return false;
+    const bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+    const bool next_down = next.message == WM_KEYDOWN || next.message == WM_SYSKEYDOWN;
+    return down == next_down && next.wParam == VK_MENU && (next.lParam & (1 << 24)) &&
+           next.time == static_cast<DWORD>(GetMessageTime());
+}
+
+// Windows reports both Ctrl and both Alt keys with one code; the extended bit
+// tells the right-hand key apart.
+uint32_t sided_vk(WPARAM vk, LPARAM lparam) {
+    const bool extended = (lparam & (1 << 24)) != 0;
+    if (vk == VK_CONTROL && extended) return VK_RCONTROL;
+    if (vk == VK_MENU && extended) return VK_RMENU;
+    if (vk == VK_SHIFT && ((lparam >> 16) & 0xff) == 0x36) return VK_RSHIFT;
+    return static_cast<uint32_t>(vk);
+}
+
 } // namespace
 
 uint32_t vk_to_mac_keycode(uint32_t vk) noexcept {
@@ -110,6 +137,9 @@ uint32_t vk_to_mac_keycode(uint32_t vk) noexcept {
         case VK_LSHIFT: return 0x38;
         case VK_MENU:
         case VK_LMENU:  return 0x3A; // Option
+        case VK_RSHIFT: return 0x3C;
+        case VK_RMENU:  return 0x3D;
+        case VK_RCONTROL: return 0x3E;
         case VK_CONTROL:
         case VK_LCONTROL: return 0x3B;
         case VK_LEFT:   return 0x7B;
@@ -133,6 +163,22 @@ struct RootlessCompositor::Impl {
     ComPtr<IDXGIFactory2> dxgi_factory;
     ComPtr<IDCompositionDevice> dcomp_device;
     std::string adapter_name;
+
+    // Keys forwarded as pressed and not yet released. Pump thread only.
+    std::map<uint32_t, proto::InputKeyEvent> held_keys;
+
+    // Windows sends the key-up to whichever window has focus by then (Alt+Tab,
+    // Win key, a closed window), which would leave the key stuck in macOS.
+    void release_held_keys() {
+        auto keys = std::move(held_keys);
+        held_keys.clear();
+        for (auto& [vk, ev] : keys) {
+            ev.pressed = 0;
+            ev.repeat = 0;
+            ev.modifiers = 0;
+            if (callbacks.on_key) callbacks.on_key(ev);
+        }
+    }
 
     mutable std::recursive_mutex mutex;
     std::unordered_map<uint64_t, std::unique_ptr<WindowEntry>> windows;
@@ -381,6 +427,7 @@ struct RootlessCompositor::Impl {
             case WM_SETFOCUS:
             case WM_KILLFOCUS: {
                 bool focused = (msg == WM_SETFOCUS);
+                if (!focused) self->release_held_keys();
                 {
                     std::lock_guard<std::recursive_mutex> lock(self->mutex);
                     if (auto it = self->windows.find(wid); it != self->windows.end()) {
@@ -577,13 +624,16 @@ struct RootlessCompositor::Impl {
                     if (consume) return 0;
                 }
                 if (self->callbacks.on_key) {
+                    if (is_altgr_control(hwnd, msg, wParam, lParam)) return 0;
                     proto::InputKeyEvent ev{};
                     ev.window_id = wid;
-                    ev.vk_code = static_cast<uint32_t>(wParam);
+                    ev.vk_code = sided_vk(wParam, lParam);
                     ev.mac_keycode = vk_to_mac_keycode(ev.vk_code);
                     ev.modifiers = current_modifiers();
                     ev.pressed = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) ? 1 : 0;
                     ev.repeat = (ev.pressed && ((lParam & (1 << 30)) != 0)) ? 1 : 0;
+                    if (ev.pressed) self->held_keys[ev.vk_code] = ev;
+                    else self->held_keys.erase(ev.vk_code);
                     self->callbacks.on_key(ev);
                 }
                 return 0;
@@ -674,6 +724,8 @@ struct RootlessCompositor::Impl {
         auto it = windows.find(wid);
         if (it == windows.end()) return;
         HWND hwnd = it->second->hwnd;
+        // Release before the window is unmapped: WM_KILLFOCUS from DestroyWindow is ignored.
+        if (GetFocus() == hwnd) release_held_keys();
         hwnd_to_id.erase(hwnd);
         if (hwnd) DestroyWindow(hwnd);
         windows.erase(it);

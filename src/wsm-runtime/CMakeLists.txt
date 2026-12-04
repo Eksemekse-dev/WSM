@@ -41,14 +41,15 @@ target_link_libraries(wsmd PRIVATE
     ws2_32
 )
 
+set(WSM_WEBVIEW2_DIR "F:/WSM/third_party/webview2" CACHE PATH "Unpacked Microsoft.Web.WebView2 NuGet package")
 add_executable(WsmManager WIN32 src/wsm_manager_launcher.cpp src/runtime_password.cpp)
 target_include_directories(WsmManager PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_include_directories(WsmManager PRIVATE
-    "F:/WSM/third_party/webview2/build/native/include"
+    "${WSM_WEBVIEW2_DIR}/build/native/include"
 )
 target_link_libraries(WsmManager PRIVATE
     wsm-core
-    "F:/WSM/third_party/webview2/build/native/x64/WebView2LoaderStatic.lib"
+    "${WSM_WEBVIEW2_DIR}/build/native/x64/WebView2LoaderStatic.lib"
     dwmapi
     ole32
     ws2_32

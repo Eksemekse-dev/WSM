@@ -1,0 +1,101 @@
+name: Installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'fix/**']
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # QEMU, reims-vgpu and the GPU kexts are not in this repository. They are taken
+  # from the upstream release; only WSM's own programs are built from source.
+  UPSTREAM_INSTALLER: https://github.com/mxhm11cr/WSM/releases/download/v0.2.4/WSM-Setup-0.2.4.exe
+  WEBVIEW2_VERSION: 1.0.2903.40
+
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Version
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME -replace '^v', '' } else { "0.2.4-fix.$env:GITHUB_RUN_NUMBER" }
+          "VERSION=$v" >> $env:GITHUB_ENV
+
+      - name: WebView2 SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$env:WEBVIEW2_VERSION" -OutFile "$env:RUNNER_TEMP\webview2.zip"
+          Expand-Archive "$env:RUNNER_TEMP\webview2.zip" "$env:RUNNER_TEMP\webview2"
+
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake -S . -B build\native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DWSM_WEBVIEW2_DIR=$($env:RUNNER_TEMP -replace '\\', '/')/webview2"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build\native
+
+      - name: Test
+        shell: pwsh
+        run: ctest --test-dir build\native --output-on-failure --timeout 300
+
+      - name: Runtime files from the upstream release
+        shell: pwsh
+        run: |
+          $setup = "$env:RUNNER_TEMP\upstream-setup.exe"
+          $dir = "$env:RUNNER_TEMP\upstream"
+          Invoke-WebRequest $env:UPSTREAM_INSTALLER -OutFile $setup
+          Write-Host "SHA256: $((Get-FileHash $setup -Algorithm SHA256).Hash)"
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir" -Wait -PassThru
+          if ($p.ExitCode) { throw "upstream installer failed: $($p.ExitCode)" }
+          foreach ($part in 'cache\cargo\bin', 'runtime\reims-ctl\prebuilt', 'runtime\reims-ctl\qemu\current') {
+            New-Item -ItemType Directory -Force (Split-Path $part) | Out-Null
+            Copy-Item "$dir\$part" $part -Recurse
+          }
+
+      - name: Stage
+        shell: pwsh
+        run: |
+          .\packaging\build-release.ps1 -Version $env:VERSION -NoZip
+          Copy-Item "$env:RUNNER_TEMP\upstream\licenses\*" "dist\WSM-$env:VERSION-win64\licenses" -Recurse -Force
+          exit 0  # robocopy leaves a non-zero exit code on success
+
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DMyAppVersion=$env:VERSION" packaging\wsm-setup.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WSM-Setup-${{ env.VERSION }}
+          path: dist/WSM-Setup-*.exe
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" *.exe --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
