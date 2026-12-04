@@ -14,6 +14,7 @@ env:
   # QEMU, reims-vgpu and the GPU kexts are not in this repository. They are taken
   # from the upstream release; only WSM's own programs are built from source.
   UPSTREAM_INSTALLER: https://github.com/mxhm11cr/WSM/releases/download/v0.2.4/WSM-Setup-0.2.4.exe
+  UPSTREAM_SHA256: BA183E0F581540F6B5F9790CDD410CA6FE875C4D65F06CAF102DB777A2447682
   WEBVIEW2_VERSION: 1.0.2903.40
 
 jobs:
@@ -57,7 +58,7 @@ jobs:
           $setup = "$env:RUNNER_TEMP\upstream-setup.exe"
           $dir = "$env:RUNNER_TEMP\upstream"
           Invoke-WebRequest $env:UPSTREAM_INSTALLER -OutFile $setup
-          Write-Host "SHA256: $((Get-FileHash $setup -Algorithm SHA256).Hash)"
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne $env:UPSTREAM_SHA256) { throw "upstream installer checksum mismatch" }
           $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir" -Wait -PassThru
           if ($p.ExitCode) { throw "upstream installer failed: $($p.ExitCode)" }
           foreach ($part in 'cache\cargo\bin', 'runtime\reims-ctl\prebuilt', 'runtime\reims-ctl\qemu\current') {
