@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WSM - macOS desktop</title>
+  <link rel="stylesheet" href="/ui/styles.css" />
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    .desk { position: fixed; inset: 0; z-index: 1; display: flex; flex-direction: column; background: #121416; }
+    .desk-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; background: var(--solid); }
+    .desk-bar #desk-status { margin-right: auto; color: var(--ink); }
+    .desk-screen { flex: 1; min-height: 0; display: flex; }
+    #screen { width: 100%; height: 100%; object-fit: contain; outline: none; touch-action: none; }
+  </style>
+</head>
+<body>
+  <main class="desk">
+    <div class="desk-bar">
+      <a class="btn" href="/#settings">Back</a>
+      <span id="desk-status" role="status">Connecting to macOS…</span>
+      <button class="btn" type="button" data-combo="meta_l alt esc" title="Command+Option+Esc">Force Quit apps</button>
+      <button class="btn" type="button" data-combo="meta_l spc" title="Command+Space">Spotlight</button>
+    </div>
+    <div class="desk-screen"><canvas id="screen" tabindex="0" aria-label="macOS screen"></canvas></div>
+  </main>
+  <script src="/ui/desktop.js"></script>
+</body>
+</html>

@@ -63,6 +63,6 @@ private:
 };
 
 // Converts a binary P6 PPM screendump into a 24-bit BMP buffer for zero-dependency HTTP streaming to WSM Manager
-bool ppm_file_to_bmp_bytes(const std::string& ppm_path, std::vector<uint8_t>& out_bmp);
+bool ppm_file_to_bmp_bytes(const std::string& ppm_path, std::vector<uint8_t>& out_bmp, bool full_size = false);
 
 } // namespace wsm::core

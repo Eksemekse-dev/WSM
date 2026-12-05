@@ -5,6 +5,7 @@
 #include "wsm/ssh_tools.hpp"
 #include "wsm/qmp_unix.hpp"
 #include "wsm/runtime_desktop.hpp"
+#include "wsm/desktop_input.hpp"
 #include "wsm/window_pixels.hpp"
 #include "wsm/input_batches.hpp"
 #include "wsm/window_focus.hpp"
@@ -1074,6 +1075,7 @@ void WindowStreamer::capture_loop() {
     const std::string vmd = root_ + "\\runtime\\reims-ctl\\vms\\wsm-default";
     wsm::core::QmpSession qmp(vmd + "\\wsm-cap.sock", vmd + "\\qmp.sock");
     std::vector<uint8_t> shot, crop;                 // shot: screendump pixels (RGB)
+    std::vector<uint8_t> last_shot;                  // the screendump before it
     std::map<uint32_t, std::vector<uint8_t>> prev;   // last presented pixels per window
     std::map<uint32_t, std::tuple<int, int, int, int>> prev_geom;
     // Per window: pixels known to be its own (taken only while the stack was settled). Covered
@@ -1124,6 +1126,7 @@ void WindowStreamer::capture_loop() {
             dirty_x0_ = dirty_y0_ = INT_MAX; dirty_x1_ = dirty_y1_ = 0;
             if (fw <= 0 || fh <= 0) { fb_lock.unlock(); Sleep(50); continue; }
             if (now_ms() - last_full > 2000) { dx0 = 0; dy0 = 0; dx1 = fw; dy1 = fh; last_full = now_ms(); }
+            last_shot.clear();   // VNC frames were presented since: the old screendump is stale
         } else {
             std::string err;
             int64_t td = now_ms();
@@ -1141,6 +1144,16 @@ void WindowStreamer::capture_loop() {
             src = shot.data();
             bpp = 3;
             dx0 = 0; dy0 = 0; dx1 = fw; dy1 = fh;
+            // Like VNC, report only the rows that changed, so untouched windows cost nothing
+            // instead of being converted and compared on every screendump while the user types.
+            if (last_shot.size() == shot.size() && now_ms() - last_full <= 2000) {
+                const size_t row = static_cast<size_t>(fw) * 3;
+                while (dy0 < dy1 && std::memcmp(&shot[dy0 * row], &last_shot[dy0 * row], row) == 0) ++dy0;
+                while (dy1 > dy0 && std::memcmp(&shot[(dy1 - 1) * row], &last_shot[(dy1 - 1) * row], row) == 0) --dy1;
+                if (dy0 == dy1) dx1 = 0;
+            } else {
+                last_full = now_ms();
+            }
         }
 
         int sw, sh;
@@ -1159,7 +1172,7 @@ void WindowStreamer::capture_loop() {
             if (pw <= 0 || ph <= 0) continue;
             // While a window is moving inside the runtime, its reported bounds trail the pixels;
             // presenting then would show the wrong area (flicker). Wait until it settles.
-            if (now_ms() - g.changed_ms < 60) continue;
+            if (now_ms() - g.changed_ms < 60) { prev_geom.erase(g.wid); continue; }   // render once it settles
             auto geom = std::make_tuple(px, py, pw, ph);
             bool geom_changed = prev_geom[g.wid] != geom;
             // Nothing changed inside this window: no work at all.
@@ -1231,6 +1244,7 @@ void WindowStreamer::capture_loop() {
             outs.push_back(std::move(o));
         }
         if (fb_lock.owns_lock()) fb_lock.unlock();  // the VNC thread may write again
+        if (bpp == 3) last_shot.swap(shot);          // src is not used past this point
 
         for (Out& o : outs) {
             const size_t stride = static_cast<size_t>(o.pw) * 4;
@@ -1409,6 +1423,14 @@ bool WindowStreamer::on_key(const proto::InputKeyEvent& ev) {
     queue_events(std::string("E{\"type\":\"key\",\"data\":{\"down\":") + (ev.pressed ? "true" : "false") +
                  ",\"key\":{\"type\":\"qcode\",\"data\":\"" + q + "\"}}}");
     return true;
+}
+
+void WindowStreamer::touch() { last_activity_ms_.store(now_ms()); }
+
+bool WindowStreamer::desktop_input(const std::string& line) {
+    const auto events = desktop_input_events(line);
+    for (const auto& event : events) queue_events(event);
+    return !events.empty();
 }
 
 void WindowStreamer::debug_key(const std::string& q) {

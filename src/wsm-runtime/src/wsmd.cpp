@@ -21,6 +21,7 @@
 #include "wsm/usb_passthrough.hpp"
 #include "wsm/runtime_storage.hpp"
 #include "wsm/runtime_idle.hpp"
+#include "wsm/desktop_input.hpp"
 #include <shobjidl.h>
 
 #include <winsock2.h>
@@ -1269,6 +1270,33 @@ int main() {
                 "Write-Host 'Deleted wsm-default cleanly (cached installers preserved).'\"";
             bool ok = provision.start_command(cmd, "Stopping QEMU and removing wsm-default via reims-ctl delete...");
             resp = http_response(200, "OK", std::string("{\"ok\":") + (ok ? "true" : "false") + "}");
+        } else if (method == "GET" && (path == "/desktop" || path == "/desktop.html")) {
+            std::string html = read_file_text(ui_dir + "\\desktop.html");
+            resp = html.empty() ? http_response(404, "Not Found", "Desktop view not found", "text/plain")
+                                : http_response(200, "OK", html, "text/html; charset=utf-8");
+        } else if ((method == "GET" && path == "/api/desktop/frame") ||
+                   (method == "POST" && path == "/api/desktop/input")) {
+            if (!wsm::runtime::local_ui_request(req, method == "POST")) {
+                resp = http_response(403, "Forbidden", "{\"ok\":false}");
+            } else if (method == "POST") {
+                streamer.touch();
+                ++foreground_requests;   // never shut down for maintenance under the user's hands
+                std::istringstream lines(extract_http_body(req));
+                bool ok = true;
+                for (std::string line; std::getline(lines, line);) ok = streamer.desktop_input(line) && ok;
+                resp = http_response(200, "OK", std::string("{\"ok\":") + (ok ? "true" : "false") + "}");
+            } else {
+                streamer.touch();
+                wsm::core::QmpUnixClient qmp;
+                const std::string ppm_path = wsm_root + "\\cache\\tmp\\wsm_desktop_frame.ppm";
+                std::string qerr;
+                std::vector<uint8_t> bmp;
+                if (qmp.capture_screendump_ppm(ppm_path, qerr) && wsm::core::ppm_file_to_bmp_bytes(ppm_path, bmp, true)) {
+                    resp = http_response(200, "OK", std::string(reinterpret_cast<const char*>(bmp.data()), bmp.size()), "image/bmp");
+                } else {
+                    resp = http_response(503, "Service Unavailable", "{\"error\":\"" + json_escape_str(qerr) + "\"}");
+                }
+            }
         } else if (method == "GET" && path == "/api/setup/frame") {
             wsm::core::QmpUnixClient qmp;
             std::string ppm_path = wsm::core::resolve_wsm_root() + "\\cache\\tmp\\wsm_setup_frame.ppm";

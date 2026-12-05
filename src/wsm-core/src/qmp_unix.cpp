@@ -323,7 +323,7 @@ bool QmpUnixClient::type_ascii_text(const std::string& text, uint32_t hold_ms, u
     return true;
 }
 
-bool ppm_file_to_bmp_bytes(const std::string& ppm_path, std::vector<uint8_t>& out_bmp) {
+bool ppm_file_to_bmp_bytes(const std::string& ppm_path, std::vector<uint8_t>& out_bmp, bool full_size) {
     std::ifstream f(ppm_path, std::ios::binary);
     if (!f) return false;
 
@@ -341,9 +341,10 @@ bool ppm_file_to_bmp_bytes(const std::string& ppm_path, std::vector<uint8_t>& ou
     if (!f) return false;
 
     // Downsample 2x if > 1280px wide for snappy embedded UI streaming over localhost
-    int out_w = (width > 1280) ? width / 2 : width;
-    int out_h = (width > 1280) ? height / 2 : height;
-    int step = (width > 1280) ? 2 : 1;
+    const bool half = !full_size && width > 1280;
+    int out_w = half ? width / 2 : width;
+    int out_h = half ? height / 2 : height;
+    int step = half ? 2 : 1;
 
     uint32_t row_stride = static_cast<uint32_t>((out_w * 3 + 3) & ~3);
     uint32_t img_size = row_stride * static_cast<uint32_t>(out_h);

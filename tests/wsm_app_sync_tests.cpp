@@ -24,6 +24,7 @@
 #include <fstream>
 #include <iostream>
 #include <vector>
+#include "wsm/desktop_input.hpp"
 
 namespace wsm::runtime {
 bool change_runtime_password_with_runner(const std::string&, const std::string&, std::string&,
@@ -45,6 +46,19 @@ int fake_guest(const std::string&, const std::string& script) {
 
 int main() {
     using namespace wsm::runtime;
+    const std::string own = "POST /api/desktop/input HTTP/1.1\r\nHost: 127.0.0.1:17421\r\nOrigin: http://127.0.0.1:17421\r\n\r\n";
+    CHECK(local_ui_request(own, true));
+    CHECK(!local_ui_request("POST / HTTP/1.1\r\nHost: 127.0.0.1:17421\r\nOrigin: https://example.com\r\n\r\n", true));
+    CHECK(!local_ui_request("GET / HTTP/1.1\r\nHost: example.com:17421\r\n\r\n", false));
+    CHECK(!local_ui_request("POST / HTTP/1.1\r\nHost: 127.0.0.1:17421\r\n\r\nOrigin: http://127.0.0.1:17421", true));
+    CHECK(local_ui_request("GET / HTTP/1.1\r\nHost: localhost:17421\r\n\r\n", false));
+    CHECK(desktop_input_events("k meta_l 1").size() == 1);
+    CHECK(desktop_input_events("m 0 32767").front()[0] == 'M');
+    CHECK(desktop_input_events("d 10 10 left").size() == 2);
+    CHECK(desktop_input_events("w 10 10 down").size() == 2);
+    CHECK(desktop_input_events("k a\"} 1").empty());
+    CHECK(desktop_input_events("d 10 10 back").empty());
+    CHECK(desktop_input_events("m 40000 1").empty());
     const FocusBounds focus_target{100,100,500,400,0};
     CHECK(!guest_point_covered(200,108,0,{{400,200,500,400,1}}));
     CHECK(guest_point_covered(200,108,0,{{100,100,500,400,1}}));

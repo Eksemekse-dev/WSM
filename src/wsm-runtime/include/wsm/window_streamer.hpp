@@ -35,6 +35,11 @@ public:
     void start();
     void stop();
 
+    // One input line from the full desktop view (see desktop_input.hpp).
+    bool desktop_input(const std::string& line);
+    // Someone is using the runtime: don't treat it as idle and pause it.
+    void touch();
+
     // Returns true when the event belonged to a streamed window (and was forwarded).
     bool on_mouse_move(const proto::InputMouseMoveEvent& ev);
     bool on_mouse_button(const proto::InputMouseButtonEvent& ev);
