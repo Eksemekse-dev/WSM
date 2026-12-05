@@ -283,4 +283,15 @@ bool RuntimeHost::shutdown(std::string& err) {
     return true;
 }
 
+bool RuntimeHost::set_resources(uint64_t memory_mib, uint32_t cpus, std::string& err) {
+    std::lock_guard<std::mutex> l(mu_);
+    if (!fs::exists(vm_dir_ + "\\vm.toml")) { err = "The macOS runtime isn't installed."; return false; }
+    if (fs::exists(root_ + "\\runtime\\config\\setup-running")) { err = "macOS is still being set up."; return false; }
+    if (pid()) { err = "Shut down macOS first, then save again."; return false; }
+    if (reims("set " + vm_ + " --memory " + std::to_string(memory_mib) + "M --cpus " + std::to_string(cpus)) != 0) {
+        err = "WSM couldn't change the runtime's settings."; return false;
+    }
+    return true;
+}
+
 } // namespace wsm::runtime

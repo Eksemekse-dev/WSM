@@ -37,6 +37,8 @@ public:
     bool pause(std::string& err);
     bool resume(std::string& err);
     bool shutdown(std::string& err);           // graceful, falls back to power-off after timeout
+    // Memory and cores for the next start. Only while the runtime is off.
+    bool set_resources(uint64_t memory_mib, uint32_t cpus, std::string& err);
     // Runtime stopped: rewrites its disk image without the free space (and compressed), which
     // takes a 128 GB-sized image of ~25 GB of data down to roughly 10 GB. Minutes; keeps the
     // old file until the new one is complete and checked.

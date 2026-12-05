@@ -22,6 +22,7 @@
 #include "wsm/runtime_storage.hpp"
 #include "wsm/runtime_idle.hpp"
 #include "wsm/desktop_input.hpp"
+#include "wsm/runtime_resources.hpp"
 #include <shobjidl.h>
 
 #include <winsock2.h>
@@ -1201,6 +1202,30 @@ int main() {
             if (streamer.watching()) streamer.quick("sudo shutdown -h now", nullptr, 5000);
             std::string e; bool ok = runtime.shutdown(e);
             resp = http_response(ok ? 200 : 500, ok ? "OK" : "Internal Server Error", ok ? "{\"ok\":true,\"state\":\"stopped\"}" : "{\"ok\":false,\"error\":\"" + json_escape_str(e) + "\"}");
+        } else if ((method == "GET" || method == "POST") && path == "/api/vm/resources") {
+            MEMORYSTATUSEX memory{}; memory.dwLength = sizeof(memory);
+            const uint64_t host_mib = GlobalMemoryStatusEx(&memory) ? memory.ullTotalPhys / (1024 * 1024) : 8192;
+            const uint32_t host_cpus = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+            uint64_t mib = 0;
+            uint32_t cpus = 0;
+            std::string e;
+            if (method == "GET") {
+                const auto size = runtime_size();
+                resp = http_response(200, "OK", "{\"cpus\":" + std::to_string(size.first) +
+                    ",\"memory_mib\":" + std::to_string(size.second) +
+                    ",\"min_memory_mib\":" + std::to_string(wsm::runtime::kMinGuestMib) +
+                    ",\"max_memory_mib\":" + std::to_string(wsm::runtime::max_guest_mib(host_mib)) +
+                    ",\"min_cpus\":" + std::to_string(wsm::runtime::kMinGuestCpus) +
+                    ",\"max_cpus\":" + std::to_string(wsm::runtime::max_guest_cpus(host_cpus)) + "}");
+            } else if (!wsm::runtime::local_ui_request(req, true)) {
+                resp = http_response(403, "Forbidden", "{\"ok\":false}");
+            } else if (!wsm::runtime::parse_resources(extract_http_body(req), host_mib, host_cpus, mib, cpus)) {
+                resp = http_response(400, "Bad Request", "{\"ok\":false,\"error\":\"That amount isn't available on this PC.\"}");
+            } else if (!runtime.set_resources(mib, cpus, e)) {
+                resp = http_response(409, "Conflict", "{\"ok\":false,\"error\":\"" + json_escape_str(e) + "\"}");
+            } else {
+                resp = http_response(200, "OK", "{\"ok\":true}");
+            }
         } else if (method == "GET" && path == "/api/settings/auto-start") {
             resp = http_response(200, "OK", std::string("{\"enabled\":") + (std::filesystem::exists(auto_start_file) ? "true" : "false") + "}");
         } else if (method == "POST" && path == "/api/settings/auto-start") {

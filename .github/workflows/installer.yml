@@ -66,6 +66,13 @@ jobs:
             Copy-Item "$dir\$part" $part -Recurse
           }
 
+      - name: Check the runtime tool takes the options WSM uses
+        shell: pwsh
+        run: |
+          $help = & cache\cargo\bin\reims-ctl.exe set --help | Out-String
+          Write-Host $help
+          foreach ($option in '--memory', '--cpus') { if (-not $help.Contains($option)) { throw "reims-ctl set has no $option" } }
+
       - name: Stage
         shell: pwsh
         run: |

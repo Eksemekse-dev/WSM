@@ -421,7 +421,7 @@ function setSettings(open) {
   $("settings").setAttribute("aria-hidden", String(!open));
   $("scrim").hidden = !open;
   requestAnimationFrame(() => $("scrim").classList.toggle("show", open));
-  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); }
+  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); refreshResources(); }
   else {
     $("runtime-password").value = ""; $("runtime-password").type = "password";
     $("show-runtime-password").textContent = "Show";
@@ -463,6 +463,31 @@ $("auto-start-toggle").onclick = async () => {
     if (!r.ok) toast("Couldn't change startup settings.", "bad");
     await refreshAutoStart();
   } catch { toast("Couldn't change startup settings.", "bad"); }
+  finally { b.disabled = false; }
+};
+async function refreshResources() {
+  try {
+    const r = await api("/api/vm/resources");
+    if (!r.max_memory_mib) return;
+    const fill = (select, values, current, label) => {
+      // Keep a value set outside these steps selectable, so saving never changes it silently.
+      const all = [...new Set([...values, current])].sort((a, b) => a - b);
+      select.replaceChildren(...all.map((v) => new Option(label(v), v, false, v === current)));
+    };
+    const memory = [];
+    for (let m = r.min_memory_mib; m <= r.max_memory_mib; m += 1024) memory.push(m);
+    const cpus = [2, 4, 6, 8, 12, 16].filter((c) => c >= r.min_cpus && c <= r.max_cpus);
+    fill($("res-memory"), memory, r.memory_mib, (m) => `${+(m / 1024).toFixed(1)} GB`);
+    fill($("res-cpus"), cpus, r.cpus, (c) => `${c} cores`);
+    $("resources-row").hidden = false;
+  } catch { $("resources-row").hidden = true; }
+}
+$("res-save").onclick = async () => {
+  const b = $("res-save"); b.disabled = true;
+  try {
+    const r = await api("/api/vm/resources", { method: "POST", body: `${$("res-memory").value} ${$("res-cpus").value}` });
+    toast(r.ok ? "Saved. It applies the next time macOS starts." : r.error || "Couldn't save.", r.ok ? "ok" : "bad");
+  } catch { toast("Couldn't save.", "bad"); }
   finally { b.disabled = false; }
 };
 async function refreshUsbDevices() {

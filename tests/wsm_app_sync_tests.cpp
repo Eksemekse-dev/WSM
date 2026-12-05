@@ -25,6 +25,7 @@
 #include <iostream>
 #include <vector>
 #include "wsm/desktop_input.hpp"
+#include "wsm/runtime_resources.hpp"
 
 namespace wsm::runtime {
 bool change_runtime_password_with_runner(const std::string&, const std::string&, std::string&,
@@ -59,6 +60,14 @@ int main() {
     CHECK(desktop_input_events("k a\"} 1").empty());
     CHECK(desktop_input_events("d 10 10 back").empty());
     CHECK(desktop_input_events("m 40000 1").empty());
+    CHECK(max_guest_mib(16300) == 12288 && max_guest_mib(6000) == 4096);
+    CHECK(max_guest_cpus(16) == 14 && max_guest_cpus(2) == 2 && max_guest_cpus(64) == 16);
+    uint64_t mib = 0; uint32_t cores = 0;
+    CHECK(parse_resources("8192 6", 16300, 12, mib, cores) && mib == 8192 && cores == 6);
+    CHECK(!parse_resources("16384 6", 16300, 12, mib, cores));
+    CHECK(!parse_resources("8192 12", 16300, 12, mib, cores));
+    CHECK(!parse_resources("8000 4", 16300, 12, mib, cores));
+    CHECK(!parse_resources("8192 4 --env X=1", 16300, 12, mib, cores));
     const FocusBounds focus_target{100,100,500,400,0};
     CHECK(!guest_point_covered(200,108,0,{{400,200,500,400,1}}));
     CHECK(guest_point_covered(200,108,0,{{100,100,500,400,1}}));
