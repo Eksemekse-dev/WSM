@@ -77,8 +77,11 @@ jobs:
         shell: pwsh
         run: |
           .\packaging\build-release.ps1 -Version $env:VERSION -NoZip
-          if ($LASTEXITCODE -ge 8) { exit $LASTEXITCODE }
+          if (-not $?) { throw "WSM staging script failed" }
           Copy-Item "$env:RUNNER_TEMP\upstream\licenses\*" "dist\WSM-$env:VERSION-win64\licenses" -Recurse -Force
+          # robocopy reports success with exit codes 1-7; clear its native exit code
+          # so PowerShell does not mark this successful staging step as failed.
+          exit 0
 
       - name: Install Inno Setup
         shell: pwsh
