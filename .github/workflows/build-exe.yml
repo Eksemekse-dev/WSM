@@ -1,0 +1,54 @@
+name: Build WSM executables
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install CMake
+        uses: lukka/get-cmake@latest
+
+      - name: Download WebView2 SDK
+        shell: pwsh
+        run: |
+          nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory "$env:RUNNER_TEMP\webview2" -NonInteractive
+          $sdk = Join-Path "$env:RUNNER_TEMP\webview2" "Microsoft.Web.WebView2.1.0.2903.40"
+          if (!(Test-Path (Join-Path $sdk "build/native/include/WebView2.h"))) {
+            throw "WebView2 SDK headers were not found in the NuGet package."
+          }
+          "WSM_WEBVIEW2_DIR=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Configure
+        shell: pwsh
+        run: cmake -S . -B build -A x64 "-DWSM_WEBVIEW2_DIR=$env:WSM_WEBVIEW2_DIR"
+
+      - name: Build executables
+        run: cmake --build build --config Release --parallel
+
+      - name: Run tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Upload executables
+        uses: actions/upload-artifact@v4
+        with:
+          name: WSM-executables-windows-x64
+          path: build/bin/Release/*.exe
+          if-no-files-found: error
+          retention-days: 14
