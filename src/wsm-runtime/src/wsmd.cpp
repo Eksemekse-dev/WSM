@@ -131,6 +131,19 @@ std::string extract_http_body(const std::string& req) {
     return req.substr(pos + 4);
 }
 
+bool aifile_command_allowed(std::string command) {
+    while (!command.empty() && std::isspace(static_cast<unsigned char>(command.back()))) command.pop_back();
+    size_t first = 0;
+    while (first < command.size() && std::isspace(static_cast<unsigned char>(command[first]))) ++first;
+    command.erase(0, first);
+    // Deliberately narrow: AI File gets diagnostics, not a general-purpose shell.
+    static const std::set<std::string> allowed = {
+        "pwd", "whoami", "sw_vers", "uname -a", "date", "uptime", "df -h",
+        "ls /Applications"
+    };
+    return allowed.count(command) != 0;
+}
+
 std::string pick_storage_folder() {
     std::string result;
     std::thread dialog([&] {
@@ -644,6 +657,7 @@ int main() {
     }
 
     const std::string auto_start_file = wsm_root + "\\runtime\\config\\auto-start";
+    const std::string aifile_enabled_file = wsm_root + "\\runtime\\config\\aifile-enabled";
     const auto configure_startup = [&](bool enabled) {
         wchar_t me[MAX_PATH]{}; GetModuleFileNameW(nullptr, me, MAX_PATH);
         const std::string launcher = std::filesystem::path(me).parent_path().string() + "\\wsmlaunch.exe";
@@ -1214,6 +1228,44 @@ int main() {
                 else if (ok) { std::filesystem::remove(auto_start_file, ec); ok = !ec; }
                 if (!ok && enabled) configure_startup(false);
                 resp = http_response(ok ? 200 : 500, ok ? "OK" : "Internal Server Error", ok ? "{\"ok\":true}" : "{\"ok\":false}");
+            }
+        } else if (method == "GET" && path == "/api/settings/aifile") {
+            resp = http_response(200, "OK", std::string(R"({"enabled":)") +
+                (std::filesystem::exists(aifile_enabled_file) ? "true" : "false") + "}");
+        } else if (method == "POST" && path == "/api/settings/aifile") {
+            const std::string value = extract_http_body(req);
+            if (value != "on" && value != "off") {
+                resp = http_response(400, "Bad Request", R"({"ok":false})");
+            } else {
+                std::error_code ec;
+                if (value == "on") {
+                    std::filesystem::create_directories(std::filesystem::path(aifile_enabled_file).parent_path(), ec);
+                    if (!ec) { std::ofstream f(aifile_enabled_file, std::ios::trunc); f << "enabled\n"; if (!f) ec = std::make_error_code(std::errc::io_error); }
+                } else {
+                    std::filesystem::remove(aifile_enabled_file, ec);
+                    if (ec == std::errc::no_such_file_or_directory) ec.clear();
+                }
+                resp = http_response(ec ? 500 : 200, ec ? "Internal Server Error" : "OK",
+                    ec ? R"({"ok":false})" : R"({"ok":true})");
+            }
+        } else if (method == "POST" && path == "/api/aifile/command") {
+            if (!std::filesystem::exists(aifile_enabled_file)) {
+                resp = http_response(403, "Forbidden", R"({"ok":false,"error":"AI File integration is disabled."})");
+            } else {
+                const std::string command = extract_http_body(req);
+                if (!aifile_command_allowed(command)) {
+                    resp = http_response(400, "Bad Request",
+                        R"({"ok":false,"error":"Command is not on the read-only allowlist."})");
+                } else if (!streamer.watching()) {
+                    resp = http_response(503, "Service Unavailable",
+                        R"({"ok":false,"error":"The macOS runtime is not ready."})");
+                } else {
+                    std::string output;
+                    const int code = streamer.quick(command, &output, 15000);
+                    if (output.size() > 8000) output.resize(8000);
+                    resp = http_response(200, "OK", R"({"ok":true,"exit_code":)" +
+                        std::to_string(code) + R"(,"output":")" + json_escape_str(output) + R"("})");
+                }
             }
         } else if (method == "POST" && path == "/api/vm/compact") {
             // Settings > Free up space: done the next time no Mac app is open for a few minutes.

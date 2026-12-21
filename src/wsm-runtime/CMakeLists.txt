@@ -43,12 +43,20 @@ target_link_libraries(wsmd PRIVATE
 
 add_executable(WsmManager WIN32 src/wsm_manager_launcher.cpp src/runtime_password.cpp)
 target_include_directories(WsmManager PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+set(WSM_WEBVIEW2_DIR "${CMAKE_SOURCE_DIR}/third_party/webview2" CACHE PATH
+    "Root directory of the Microsoft.Web.WebView2 NuGet package")
+if(NOT EXISTS "${WSM_WEBVIEW2_DIR}/build/native/include/WebView2.h")
+    message(FATAL_ERROR "WebView2 SDK not found. Set WSM_WEBVIEW2_DIR to the extracted Microsoft.Web.WebView2 package.")
+endif()
+if(NOT EXISTS "${WSM_WEBVIEW2_DIR}/build/native/x64/WebView2LoaderStatic.lib")
+    message(FATAL_ERROR "WebView2LoaderStatic.lib not found under WSM_WEBVIEW2_DIR.")
+endif()
 target_include_directories(WsmManager PRIVATE
-    "F:/WSM/third_party/webview2/build/native/include"
+    "${WSM_WEBVIEW2_DIR}/build/native/include"
 )
 target_link_libraries(WsmManager PRIVATE
     wsm-core
-    "F:/WSM/third_party/webview2/build/native/x64/WebView2LoaderStatic.lib"
+    "${WSM_WEBVIEW2_DIR}/build/native/x64/WebView2LoaderStatic.lib"
     dwmapi
     ole32
     ws2_32

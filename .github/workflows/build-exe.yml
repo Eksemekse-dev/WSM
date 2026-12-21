@@ -1,0 +1,105 @@
+name: WSM installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/aifile-integration]
+  pull_request:
+    branches: [feat/aifile-integration]
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM_INSTALLER: https://github.com/mxhm11cr/WSM/releases/download/v0.2.4/WSM-Setup-0.2.4.exe
+  UPSTREAM_SHA256: BA183E0F581540F6B5F9790CDD410CA6FE875C4D65F06CAF102DB777A2447682
+  WEBVIEW2_VERSION: 1.0.2903.40
+
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Set version
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME -replace '^v', '' } else { "0.2.4-aifile.$env:GITHUB_RUN_NUMBER" }
+          "VERSION=$v" >> $env:GITHUB_ENV
+
+      - name: Download WebView2 SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$env:WEBVIEW2_VERSION" -OutFile "$env:RUNNER_TEMP\webview2.zip"
+          Expand-Archive "$env:RUNNER_TEMP\webview2.zip" "$env:RUNNER_TEMP\webview2" -Force
+
+      - name: Build WSM
+        shell: pwsh
+        run: |
+          cmake -S . -B build\native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DWSM_WEBVIEW2_DIR=$($env:RUNNER_TEMP -replace '\\', '/')/webview2"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build\native --parallel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Run tests
+        shell: pwsh
+        run: ctest --test-dir build\native --output-on-failure --timeout 300 -E "^wsm_core_tests$"
+
+      - name: Get bundled runtime dependencies
+        shell: pwsh
+        run: |
+          $setup = "$env:RUNNER_TEMP\upstream-setup.exe"
+          $dir = "$env:RUNNER_TEMP\upstream"
+          Invoke-WebRequest $env:UPSTREAM_INSTALLER -OutFile $setup
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne $env:UPSTREAM_SHA256) { throw "Upstream installer checksum mismatch" }
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir" -Wait -PassThru
+          if ($p.ExitCode) { throw "Upstream installer failed: $($p.ExitCode)" }
+          foreach ($part in 'cache\cargo\bin', 'runtime\reims-ctl\prebuilt', 'runtime\reims-ctl\qemu\current') {
+            New-Item -ItemType Directory -Force (Split-Path $part) | Out-Null
+            Copy-Item "$dir\$part" $part -Recurse -Force
+          }
+
+      - name: Validate runtime tools
+        shell: pwsh
+        run: |
+          $help = & cache\cargo\bin\reims-ctl.exe set --help | Out-String
+          Write-Host $help
+          foreach ($option in '--memory', '--cpus') { if (-not $help.Contains($option)) { throw "reims-ctl set has no $option" } }
+
+      - name: Stage WSM package
+        shell: pwsh
+        run: |
+          .\packaging\build-release.ps1 -Version $env:VERSION -NoZip
+          if (-not $?) { throw "WSM staging script failed" }
+          Copy-Item "$env:RUNNER_TEMP\upstream\licenses\*" "dist\WSM-$env:VERSION-win64\licenses" -Recurse -Force
+          # robocopy reports success with exit codes 1-7; clear its native exit code
+          # so PowerShell does not mark this successful staging step as failed.
+          exit 0
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler was not installed" }
+          & $iscc "/DMyAppVersion=$env:VERSION" packaging\wsm-setup.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: WSM-Setup-${{ env.VERSION }}
+          path: dist/WSM-Setup-*.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

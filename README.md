@@ -133,6 +133,15 @@ The macOS runtime needs to start after a full shutdown. Opening an app while it 
 - Improve application compatibility and desktop integration.
 - Explore a lighter runtime mode.
 
+## AI File integration
+
+WSM includes an opt-in local API for the companion [ai-file](https://github.com/Eksemekse-dev/ai-file) project.
+Enable **Settings → AI File integration** in WSM, then select the `wsm` backend in ai-file.
+The endpoint is bound to localhost (127.0.0.1:17421). The integration is intentionally read-only and currently accepts only:
+`pwd`, `whoami`, `sw_vers`, `uname -a`, `date`, `uptime`, `df -h`, and `ls /Applications`.
+Other commands are rejected by WSM. ai-file asks for confirmation before each command by default.
+The AI provider and API key are configured in ai-file; its `openai` preset uses the OpenAI API.
+
 ## Building from source
 
 The native components use C++20, CMake, MSVC and WebView2. The current build configuration also references development-machine paths and separately acquired dependencies; it needs adjustment before it is portable. The release packaging script expects a prepared runtime and build outputs.
