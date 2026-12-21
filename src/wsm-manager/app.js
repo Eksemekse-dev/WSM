@@ -421,7 +421,7 @@ function setSettings(open) {
   $("settings").setAttribute("aria-hidden", String(!open));
   $("scrim").hidden = !open;
   requestAnimationFrame(() => $("scrim").classList.toggle("show", open));
-  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshUsbDevices(); }
+  if (open) { $("close-settings").focus(); refreshAutoStart(); refreshAifileIntegration(); refreshUsbDevices(); }
   else {
     $("runtime-password").value = ""; $("runtime-password").type = "password";
     $("show-runtime-password").textContent = "Show";
@@ -463,6 +463,27 @@ $("auto-start-toggle").onclick = async () => {
     if (!r.ok) toast("Couldn't change startup settings.", "bad");
     await refreshAutoStart();
   } catch { toast("Couldn't change startup settings.", "bad"); }
+  finally { b.disabled = false; }
+};
+
+async function refreshAifileIntegration() {
+  try {
+    const r = await api("/api/settings/aifile");
+    const b = $("aifile-toggle");
+    b.setAttribute("aria-pressed", String(!!r.enabled));
+    b.textContent = r.enabled ? "On" : "Off";
+  } catch { toast("Couldn't read AI File integration settings.", "bad"); }
+}
+$("aifile-toggle").onclick = async () => {
+  const b = $("aifile-toggle");
+  const enabled = b.getAttribute("aria-pressed") !== "true";
+  if (enabled && !confirm("Enable AI File integration? AI File will be able to request the read-only macOS commands listed in its documentation.")) return;
+  b.disabled = true;
+  try {
+    const r = await api("/api/settings/aifile", { method: "POST", body: enabled ? "on" : "off" });
+    if (!r.ok) toast("Couldn't change AI File integration settings.", "bad");
+    await refreshAifileIntegration();
+  } catch { toast("Couldn't change AI File integration settings.", "bad"); }
   finally { b.disabled = false; }
 };
 async function refreshUsbDevices() {
