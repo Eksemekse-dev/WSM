@@ -1230,12 +1230,12 @@ int main() {
                 resp = http_response(ok ? 200 : 500, ok ? "OK" : "Internal Server Error", ok ? "{\"ok\":true}" : "{\"ok\":false}");
             }
         } else if (method == "GET" && path == "/api/settings/aifile") {
-            resp = http_response(200, "OK", std::string("{\\"enabled\\":") +
+            resp = http_response(200, "OK", std::string(R"({"enabled":)") +
                 (std::filesystem::exists(aifile_enabled_file) ? "true" : "false") + "}");
         } else if (method == "POST" && path == "/api/settings/aifile") {
             const std::string value = extract_http_body(req);
             if (value != "on" && value != "off") {
-                resp = http_response(400, "Bad Request", "{\\"ok\\":false}");
+                resp = http_response(400, "Bad Request", R"({"ok":false})");
             } else {
                 std::error_code ec;
                 if (value == "on") {
