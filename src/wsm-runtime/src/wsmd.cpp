@@ -1246,25 +1246,25 @@ int main() {
                     if (ec == std::errc::no_such_file_or_directory) ec.clear();
                 }
                 resp = http_response(ec ? 500 : 200, ec ? "Internal Server Error" : "OK",
-                    ec ? "{\\"ok\\":false}" : "{\\"ok\\":true}");
+                    ec ? R"({"ok":false})" : R"({"ok":true})");
             }
         } else if (method == "POST" && path == "/api/aifile/command") {
             if (!std::filesystem::exists(aifile_enabled_file)) {
-                resp = http_response(403, "Forbidden", "{\\"ok\\":false,\\"error\\":\\"AI File integration is disabled.\\"}");
+                resp = http_response(403, "Forbidden", R"({"ok":false,"error":"AI File integration is disabled."})");
             } else {
                 const std::string command = extract_http_body(req);
                 if (!aifile_command_allowed(command)) {
                     resp = http_response(400, "Bad Request",
-                        "{\\"ok\\":false,\\"error\\":\\"Command is not on the read-only allowlist.\\"}");
+                        R"({"ok":false,"error":"Command is not on the read-only allowlist."})");
                 } else if (!streamer.watching()) {
                     resp = http_response(503, "Service Unavailable",
-                        "{\\"ok\\":false,\\"error\\":\\"The macOS runtime is not ready.\\"}");
+                        R"({"ok":false,"error":"The macOS runtime is not ready."})");
                 } else {
                     std::string output;
                     const int code = streamer.quick(command, &output, 15000);
                     if (output.size() > 8000) output.resize(8000);
-                    resp = http_response(200, "OK", "{\\"ok\\":true,\\"exit_code\\":" +
-                        std::to_string(code) + ",\\"output\\":\\"" + json_escape_str(output) + "\\"}");
+                    resp = http_response(200, "OK", R"({"ok":true,"exit_code":)" +
+                        std::to_string(code) + R"(,"output":")" + json_escape_str(output) + R"("})");
                 }
             }
         } else if (method == "POST" && path == "/api/vm/compact") {
