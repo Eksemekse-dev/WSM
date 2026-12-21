@@ -1240,7 +1240,7 @@ int main() {
                 std::error_code ec;
                 if (value == "on") {
                     std::filesystem::create_directories(std::filesystem::path(aifile_enabled_file).parent_path(), ec);
-                    if (!ec) { std::ofstream f(aifile_enabled_file, std::ios::trunc); f << "enabled\\n"; if (!f) ec = std::make_error_code(std::errc::io_error); }
+                    if (!ec) { std::ofstream f(aifile_enabled_file, std::ios::trunc); f << "enabled\n"; if (!f) ec = std::make_error_code(std::errc::io_error); }
                 } else {
                     std::filesystem::remove(aifile_enabled_file, ec);
                     if (ec == std::errc::no_such_file_or_directory) ec.clear();
