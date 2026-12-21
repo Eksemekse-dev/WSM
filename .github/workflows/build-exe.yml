@@ -22,14 +22,13 @@ jobs:
         with:
           arch: x64
 
-      - name: Install CMake
-        uses: lukka/get-cmake@latest
-
       - name: Download WebView2 SDK
         shell: pwsh
         run: |
-          nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory "$env:RUNNER_TEMP\webview2" -NonInteractive
-          $sdk = Join-Path "$env:RUNNER_TEMP\webview2" "Microsoft.Web.WebView2.1.0.2903.40"
+          $package = Join-Path "$env:RUNNER_TEMP" "Microsoft.Web.WebView2.1.0.2903.40.nupkg"
+          $sdk = Join-Path "$env:RUNNER_TEMP" "Microsoft.Web.WebView2.1.0.2903.40"
+          Invoke-WebRequest "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40" -OutFile $package
+          Expand-Archive -Path $package -DestinationPath $sdk -Force
           if (!(Test-Path (Join-Path $sdk "build/native/include/WebView2.h"))) {
             throw "WebView2 SDK headers were not found in the NuGet package."
           }
